@@ -1,0 +1,50 @@
+services:
+  app:
+    build: .
+    image: rizzzdev/voter:1.0.2
+    container_name: voter-app
+    restart: always
+    mem_limit: 450m
+    mem_reservation: 200m
+    stop_grace_period: 30s
+    expose:
+      - "3002"
+    env_file:
+      - .env.production
+    environment:
+      - NODE_ENV=production
+      - PORT=3002
+      - TZ=Asia/Jakarta
+    volumes:
+      - app_uploads:/app/uploads
+    networks:
+      - backend
+      - proxy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=proxy"
+      - "traefik.http.routers.voter.rule=Host(`voter.rizzz.dev`)"
+      - "traefik.http.routers.voter.entrypoints=websecure"
+      - "traefik.http.routers.voter.tls.certresolver=myresolver"
+      - "traefik.http.routers.voter.priority=1"
+      - "traefik.http.services.voter.loadbalancer.server.port=3002"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3002/api/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+networks:
+  backend:
+    external: true
+  proxy:
+    external: true
+
+volumes:
+  app_uploads:

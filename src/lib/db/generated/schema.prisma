@@ -1,0 +1,316 @@
+datasource db {
+  provider = "postgresql"
+}
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+generator localClient {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+  output        = "../src/lib/db/generated"
+}
+
+// ==========================================
+// ENUMS (Database English -> UI Indonesian)
+// ==========================================
+
+enum UserType {
+  STUDENT // Murid
+  TEACHER // Guru / Tenaga Pendidik
+  STAFF // Staf / Tenaga Kependidikan
+  OTHER // Lainnya / Komite / Tamu
+
+  @@map("user_types")
+}
+
+enum UserRole {
+  ADMIN // Panitia / Administrator
+  VOTER // Pemilih
+
+  @@map("user_roles")
+}
+
+enum UserStatus {
+  ACTIVE // Aktif
+  INACTIVE // Nonaktif
+
+  @@map("user_statuses")
+}
+
+enum ElectionStatus {
+  DRAFT // Draf
+  ACTIVE // Sedang Berlangsung
+  PAUSED // Dijeda
+  CLOSED // Selesai / Ditutup
+  ARCHIVED // Diarsipkan
+
+  @@map("election_statuses")
+}
+
+enum ResultVisibility {
+  PUBLIC // Publik Real-time
+  ADMIN_ONLY_UNTIL_CLOSED // Hanya Admin (Hingga Selesai)
+
+  @@map("result_visibilities")
+}
+
+enum CandidateType {
+  INDIVIDUAL // Perorangan / Tunggal
+  PAIRED // Pasangan Calon (Ketua & Wakil)
+
+  @@map("candidate_types")
+}
+
+enum BannerOrientation {
+  portrait // Potret (Vertikal)
+  landscape // Lanskap (Horizontal)
+
+  @@map("banner_orientations")
+}
+
+// ==========================================
+// MODELS (Singular PascalCase -> Plural snake_case)
+// ==========================================
+
+model User {
+  id                 String     @id @default(uuid())
+  username           String     @map("username")
+  passwordHash       String     @map("password_hash")
+  fullName           String     @map("full_name")
+  userType           UserType   @map("user_type")
+  group              String?    @map("group")
+  role               UserRole   @default(VOTER) @map("role")
+  status             UserStatus @default(ACTIVE) @map("status")
+  mustChangePassword Boolean    @default(true) @map("must_change_password")
+  // Format 628xxxxxxxxx (dinormalisasi saat input) — dipakai untuk fitur WA Blast per election.
+  phone              String?    @map("phone")
+
+  // Audit Timestamps & Actor Attribution
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdBy String?   @map("created_by")
+  updatedBy String?   @map("updated_by")
+  deletedBy String?   @map("deleted_by")
+
+  // Relations
+  sessions      Session[]
+  eligibilities VoterEligibility[]
+  auditLogs     AuditLog[]
+
+  // Partial unique index target: WHERE deleted_at IS NULL (dieksekusi saat migrasi SQL di Tahap 4)
+  @@index([username, deletedAt], name: "idx_users_username_deleted_at")
+  @@map("users")
+}
+
+model Session {
+  id         String   @id @default(uuid())
+  token      String   @unique @map("token")
+  userId     String   @map("user_id")
+  role       UserRole @map("role")
+  // Diisi hanya untuk sesi hasil login token (/auth/token) — menandai election spesifik
+  // yang berlaku untuk sesi ini, supaya /voter/vote tahu persis mau redirect ke mana
+  // tanpa harus menebak dari daftar DPT milik user (yang bisa lebih dari satu election).
+  electionId String?  @map("election_id")
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  election Election? @relation(fields: [electionId], references: [id], onDelete: SetNull)
+
+  @@index([userId], name: "idx_sessions_user_id")
+  @@map("sessions")
+}
+
+model Election {
+  id               String           @id @default(uuid())
+  title            String           @map("title")
+  description      String?          @map("description") @db.Text
+  bannerUrl        String?          @map("banner_url")
+  startDate        DateTime         @map("start_date") @db.Timestamptz(3)
+  endDate          DateTime         @map("end_date") @db.Timestamptz(3)
+  candidateType    CandidateType    @default(PAIRED) @map("candidate_type")
+  status           ElectionStatus   @default(DRAFT) @map("status")
+  resultVisibility ResultVisibility @default(ADMIN_ONLY_UNTIL_CLOSED) @map("result_visibility")
+  // Sorotan utama landing page — tepat 1 baris boleh true di seluruh tabel, dijaga oleh
+  // partial unique index (lihat migrasi SQL) + ElectionService (setFeatured/create/softDelete).
+  isFeatured       Boolean          @default(false) @map("is_featured")
+  // Redaksi WA Blast khusus election ini — kalau kosong, kirim WA pakai WaBlastSetting.defaultTemplate.
+  waBlastTemplate  String?          @map("wa_blast_template") @db.Text
+
+  // Audit Timestamps & Actor Attribution
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdBy String?   @map("created_by")
+  updatedBy String?   @map("updated_by")
+  deletedBy String?   @map("deleted_by")
+
+  // Relations
+  candidates               Candidate[]
+  eligibilities            VoterEligibility[]
+  ballots                  VoteBallot[]
+  sessions                 Session[]
+  debateQuestionCategories DebateQuestionCategory[]
+
+  @@index([status, deletedAt], name: "idx_elections_status_deleted_at")
+  @@map("elections")
+}
+
+model Candidate {
+  id                String             @id @default(uuid())
+  electionId        String             @map("election_id")
+  candidateNumber   Int                @map("candidate_number")
+  name              String             @map("name")
+  viceName          String?            @map("vice_name")
+  photoUrl          String?            @map("photo_url")
+  // Nullable — data lama tidak punya nilai ini; adapter fallback ke derivasi dari candidateType
+  // (PAIRED -> landscape, INDIVIDUAL -> portrait) hanya saat kolom ini kosong.
+  bannerOrientation BannerOrientation? @map("banner_orientation")
+  vision            String             @map("vision") @db.Text
+  mission           String             @map("mission") @db.Text
+  workPrograms      String             @map("work_programs") @db.Text
+
+  // Audit Timestamps & Actor Attribution
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdBy String?   @map("created_by")
+  updatedBy String?   @map("updated_by")
+  deletedBy String?   @map("deleted_by")
+
+  // Relations
+  election Election     @relation(fields: [electionId], references: [id], onDelete: Cascade)
+  ballots  VoteBallot[]
+
+  // Partial unique index target: [electionId, candidateNumber] WHERE deleted_at IS NULL
+  @@index([electionId, candidateNumber, deletedAt], name: "idx_candidates_election_number_deleted_at")
+  @@map("candidates")
+}
+
+model VoterEligibility {
+  id         String    @id @default(uuid())
+  electionId String    @map("election_id")
+  userId     String    @map("user_id")
+  // Token pencoblosan (login tanpa username/password via /auth/token). Nullable untuk backward
+  // compatibility — DPT lama tanpa token tetap valid, tidak perlu backfill.
+  // Partial unique index target: WHERE has_voted = false AND deleted_at IS NULL (dieksekusi saat
+  // migrasi SQL) — token dari pemilih yang SUDAH coblos sengaja TIDAK unik lagi secara DB, supaya
+  // kombinasi digitnya bisa dipakai ulang untuk pemilih lain (ruang 6 digit = 1.000.000 kombinasi).
+  // Nilainya tetap disimpan di baris lama untuk jejak audit, cuma lepas dari constraint uniqueness.
+  token      String?   @map("token")
+  hasVoted   Boolean   @default(false) @map("has_voted")
+  votedAt    DateTime? @map("voted_at") @db.Timestamptz(3)
+
+  // Audit Timestamps & Actor Attribution
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdBy String?   @map("created_by")
+  updatedBy String?   @map("updated_by")
+  deletedBy String?   @map("deleted_by")
+
+  // Relations
+  election Election @relation(fields: [electionId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Partial unique index target: [electionId, userId] WHERE deleted_at IS NULL
+  @@index([electionId, userId, deletedAt], name: "idx_voter_eligibilities_election_user_deleted_at")
+  @@map("voter_eligibilities")
+}
+
+// 🛡️ Secret Ballot (LUBER): TIDAK MEMILIKI kolom userId (Zero Linkability)
+model VoteBallot {
+  id          String   @id @default(uuid())
+  electionId  String   @map("election_id")
+  candidateId String   @map("candidate_id")
+  ballotHash  String   @unique @map("ballot_hash")
+  votedAt     DateTime @default(now()) @map("voted_at") @db.Timestamptz(3)
+
+  // Relations
+  election  Election  @relation(fields: [electionId], references: [id], onDelete: Cascade)
+  candidate Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@index([electionId, candidateId], name: "idx_vote_ballots_election_candidate")
+  @@map("vote_ballots")
+}
+
+// Kategori pertanyaan debat terbuka, dikelompokkan per election. Kategori yang seluruh
+// pertanyaannya sudah "used" tidak lagi bisa dipilih paslon saat debat (dihitung live, lihat
+// DebateQuestionService — bukan kolom cache supaya tidak pernah basi).
+model DebateQuestionCategory {
+  id         String @id @default(uuid())
+  electionId String @map("election_id")
+  name       String @map("name")
+
+  // Audit Timestamps & Actor Attribution
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdBy String?   @map("created_by")
+  updatedBy String?   @map("updated_by")
+  deletedBy String?   @map("deleted_by")
+
+  // Relations
+  election  Election         @relation(fields: [electionId], references: [id], onDelete: Cascade)
+  questions DebateQuestion[]
+
+  @@index([electionId, deletedAt], name: "idx_debate_question_categories_election_deleted_at")
+  @@map("debate_question_categories")
+}
+
+model DebateQuestion {
+  id         String    @id @default(uuid())
+  categoryId String    @map("category_id")
+  text       String    @map("text") @db.Text
+  // Ditandai true saat diacak/di-draw oleh panitia saat sesi debat. Boleh dikembalikan ke false
+  // (unmark) oleh admin jika salah pencet — lihat DebateQuestionService.markUnused.
+  isUsed     Boolean   @default(false) @map("is_used")
+  usedAt     DateTime? @map("used_at") @db.Timestamptz(3)
+
+  // Audit Timestamps & Actor Attribution
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdBy String?   @map("created_by")
+  updatedBy String?   @map("updated_by")
+  deletedBy String?   @map("deleted_by")
+
+  // Relations
+  category DebateQuestionCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@index([categoryId, isUsed, deletedAt], name: "idx_debate_questions_category_used_deleted_at")
+  @@map("debate_questions")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?  @map("user_id")
+  action    String   @map("action")
+  details   Json?    @map("details")
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId], name: "idx_audit_logs_user_id")
+  @@index([action], name: "idx_audit_logs_action")
+  @@index([createdAt], name: "idx_audit_logs_created_at")
+  @@map("audit_logs")
+}
+
+// Baris tunggal (id tetap "singleton") — satu kredensial Fonnte + satu redaksi default untuk
+// seluruh aplikasi. Redaksi per election (Election.waBlastTemplate) menimpa defaultTemplate ini.
+model WaBlastSetting {
+  id              String   @id @default("singleton")
+  fonnteToken     String   @map("fonnte_token")
+  defaultTemplate String?  @map("default_template") @db.Text
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy       String?  @map("updated_by")
+
+  @@map("wa_blast_settings")
+}

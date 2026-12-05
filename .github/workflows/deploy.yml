@@ -1,0 +1,42 @@
+name: Continuous Integration & Deployment
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  verify-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun Environment
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.x
+
+      - name: Install Project Dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Strict Sanity Audit
+        run: |
+          bun x svelte-check --tsconfig ./tsconfig.json
+          bun x tsc --noEmit
+          bun pm audit
+
+      - name: Automated Deployment via SSH to VPS
+        if: success()
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_HOST_IP }}
+          username: ${{ secrets.VPS_SSH_USER }}
+          key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+          script: |
+            set -e
+            cd /home/rizzzdev/projects/voter
+            git pull origin main
+            docker compose build app
+            docker compose run --rm app bun x prisma migrate deploy
+            docker compose up -d --no-deps app

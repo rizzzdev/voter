@@ -1,0 +1,12 @@
+node_modules
+.svelte-kit
+build
+.git
+.vscode
+.windsurf
+.agents
+uploads
+.env
+.env.*
+!.env.example
+*.log

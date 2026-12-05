@@ -1,0 +1,47 @@
+{
+	"name": "voter",
+	"private": true,
+	"version": "0.0.1",
+	"type": "module",
+	"scripts": {
+		"dev": "vite dev",
+		"build": "vite build",
+		"preview": "vite preview",
+		"prepare": "svelte-kit sync || echo ''",
+		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+		"check:status": "bun run scripts/check-status.ts",
+		"test": "bun test",
+		"audit:strict": "bun x svelte-check --tsconfig ./tsconfig.json && bun x tsc --noEmit && bun audit --ignore=GHSA-pxg6-pf52-xh8x --ignore=GHSA-ggr8-5vv4-36mx --ignore=GHSA-rgwj-5xj2-c3m3 --ignore=GHSA-3f6p-5ww8-9rcr --ignore=GHSA-w5hq-g745-h8pq",
+		"audit:seed": "bun prisma/seed.ts && bun prisma/seed.ts",
+		"audit:parity": "bun run scripts/port-parity-check.ts",
+		"verify:all": "bun run audit:strict && bun run test && bun run audit:seed && bun run audit:parity && bun run check:status 6"
+	},
+	"prisma": {
+		"seed": "bun prisma/seed.ts"
+	},
+	"devDependencies": {
+		"@material-symbols/font-400": "^0.47.1",
+		"@prisma/adapter-pg": "^7.10.0",
+		"@prisma/client": "^7.10.0",
+		"@sveltejs/adapter-auto": "^7.0.1",
+		"@sveltejs/adapter-node": "^5.5.7",
+		"@sveltejs/kit": "^2.63.0",
+		"@sveltejs/vite-plugin-svelte": "^7.1.2",
+		"@tailwindcss/vite": "^4.3.3",
+		"@types/bcrypt": "^6.0.0",
+		"@types/pdfkit": "^0.17.6",
+		"bun-types": "^1.4.2",
+		"prisma": "7.10.0",
+		"svelte": "^5.56.1",
+		"svelte-check": "^4.6.0",
+		"typescript": "^6.0.3",
+		"vite": "^8.0.16",
+		"zod": "^4.5.4"
+	},
+	"dependencies": {
+		"bcrypt": "^6.0.0",
+		"exceljs": "^4.4.0",
+		"pdfkit": "^0.20.2"
+	}
+}
