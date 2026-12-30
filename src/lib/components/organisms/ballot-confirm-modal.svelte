@@ -1,11 +1,11 @@
 <script lang="ts">
   import { Modal, Button, Icon, Badge } from '../atoms';
-  import type { CandidateEntity } from '$lib/modules';
+  import type { PublicCandidate } from '$lib/modules';
   import { enhance } from '$app/forms';
 
   interface Props {
     open: boolean;
-    candidate: CandidateEntity | null;
+    candidate: PublicCandidate | null;
     electionId: string;
     onclose: () => void;
     // false untuk halaman yang sengaja mengelola transisi setelah sukses sendiri (mis. toast

@@ -43,7 +43,7 @@ docker network connect backend redis
 # Cek network yang benar-benar dipakai Traefik (JANGAN asumsi = backend):
 docker inspect <nama_container_traefik> --format '{{.Config.Cmd}}' | tr ' ' '\n' | grep providers.docker.network
 ```
-Container Postgres & Redis produksi bernama `postgres-db` dan `redis` (sesuai `DATABASE_URL`/`REDIS_URL` di `.env.production.example`). Container Traefik di VPS ini pakai network **`proxy`** (bukan `backend`) — karena itu `docker-compose.yml` men-declare app di **kedua** network sekaligus (`backend` + `proxy`) dengan label `traefik.docker.network=proxy` eksplisit.
+Container Postgres & Redis produksi bernama `postgres-db` dan `redis` (sesuai `DOCKER_DATABASE_URL`/`DOCKER_REDIS_URL` di `.env.example`). Container Traefik di VPS ini pakai network **`proxy`** (bukan `backend`) — karena itu `docker-compose.yaml` men-declare `app` di **kedua** network sekaligus (`backend` + `proxy`) dengan label `traefik.docker.network=proxy` eksplisit (sedangkan `db-init` hanya butuh `backend`).
 
 ### 1.5 Clone Repository & Permission Folder Upload
 ```bash
@@ -51,7 +51,7 @@ sudo mkdir -p /home/$USER/projects/voter
 git clone <url-repo-anda> /home/$USER/projects/voter
 cd /home/$USER/projects/voter
 
-# volume uploads akan dibuat otomatis oleh docker compose (named volume `app_uploads`),
+# volume uploads akan dibuat otomatis oleh docker compose (named volume `voter_uploads_volume`),
 # tapi jika Anda memilih bind-mount host folder, jalankan:
 sudo mkdir -p uploads
 sudo chown -R 1000:1000 uploads   # UID 1000 = user `bun` di container
@@ -59,16 +59,18 @@ sudo chown -R 1000:1000 uploads   # UID 1000 = user `bun` di container
 
 ### 1.6 Environment Produksi
 ```bash
-cp .env.production.example .env.production
-chmod 600 .env.production
-nano .env.production   # isi DATABASE_URL, REDIS_URL, SESSION_SECRET (min 32 char acak),
-                        # REGISTRATION_SECRET (beda dari SESSION_SECRET!), ORIGIN=https://voter.rizzz.dev,
-                        # ADDRESS_HEADER=X-Forwarded-For, XFF_DEPTH=1 (WAJIB — tanpa ini rate limiter
-                        # per-IP jadi satu limiter global untuk semua pemilih, lihat SECURITY_AUDIT.md #3)
+cp .env.example .env
+chmod 600 .env
+nano .env   # isi blok Environment Aplikasi (SESSION_SECRET min 32 char acak,
+            # REGISTRATION_SECRET beda dari SESSION_SECRET!) & blok Environment Deployment:
+            # DOCKERHUB_USERNAME, DOMAIN_NAME=voter.rizzz.dev, DOCKER_DATABASE_URL,
+            # DOCKER_REDIS_URL, ORIGIN=https://voter.rizzz.dev,
+            # ADDRESS_HEADER=X-Forwarded-For, XFF_DEPTH=1 (WAJIB — tanpa ini rate limiter
+            # per-IP jadi satu limiter global untuk semua pemilih, lihat SECURITY_AUDIT.md #3)
 ```
 
 ### 1.7 Traefik (Reverse Proxy + Auto-SSL — Docker Label Provider)
-Panduan ini mengasumsikan **Traefik sudah berjalan sebagai reverse proxy eksisting** di VPS (sama seperti Postgres & Redis), dengan Docker provider aktif. Aplikasi **tidak** menerbitkan file konfigurasi Traefik baru — routing sepenuhnya didefinisikan lewat `labels:` di `docker-compose.yml` (lihat service `app`), yang secara otomatis terdeteksi oleh Traefik selama container berada di network yang di-watch Traefik (`proxy` di VPS ini, lihat catatan insiden di atas).
+Panduan ini mengasumsikan **Traefik sudah berjalan sebagai reverse proxy eksisting** di VPS (sama seperti Postgres & Redis), dengan Docker provider aktif. Aplikasi **tidak** menerbitkan file konfigurasi Traefik baru — routing sepenuhnya didefinisikan lewat `labels:` di `docker-compose.yaml` (lihat service `app`), yang secara otomatis terdeteksi oleh Traefik selama container berada di network yang di-watch Traefik (`proxy` di VPS ini, lihat catatan insiden di atas).
 
 Checklist verifikasi sebelum deploy (WAJIB, bukan opsional — ini yang menyebabkan Gateway Timeout di deploy pertama):
 ```bash
@@ -82,7 +84,7 @@ docker inspect <nama_container_traefik> --format '{{.Config.Cmd}}'
 # 3. Setelah app running, cek log Traefik untuk error/warning terkait service ini
 docker logs <nama_container_traefik> --tail 100 | grep -i voter
 ```
-Jika muncul warning `Could not find network named "X" for container` di log Traefik, itu tandanya container app TIDAK join network yang di-watch Traefik — tambahkan network tersebut ke `networks:` service `app` di `docker-compose.yml`.
+Jika muncul warning `Could not find network named "X" for container` di log Traefik, itu tandanya container app TIDAK join network yang di-watch Traefik — tambahkan network tersebut ke `networks:` service `app` di `docker-compose.yaml`.
 
 Jika Traefik **belum** terpasang sama sekali di VPS ini, install dulu (contoh minimal, sesuaikan dengan kebijakan Anda sendiri — di luar cakupan Tahap 7 karena Traefik dianggap infrastruktur bersama seperti Postgres/Redis):
 ```bash
@@ -102,32 +104,36 @@ docker run -d --name traefik --restart always \
 ```
 Pastikan DNS untuk `voter.rizzz.dev` sudah menunjuk ke IP VPS ini — Traefik akan otomatis menerbitkan sertifikat Let's Encrypt saat router `voter` pertama kali aktif.
 
-## 2. Build, Migrasi & Jalankan (Manual — First Deploy)
+## 2. Build/Pull, Migrasi & Jalankan (Manual — First Deploy)
 ```bash
 cd /home/$USER/projects/voter
-docker compose build app
-docker compose run --rm app bun x prisma migrate deploy
-docker compose up -d --no-deps app
+docker compose pull   # atau `docker compose build` jika build langsung di VPS
+docker compose run --rm db-init
+docker compose up -d --no-deps --remove-orphans app
 docker compose ps
 ```
 
 ## 3. Verifikasi Non-Root & Healthcheck
 ```bash
-docker exec voter-app whoami                                       # harus mencetak: bun
-docker exec voter-app wget -qO- http://127.0.0.1:3002/api/health   # cek langsung di dalam container (JANGAN pakai `localhost` — alpine wget resolve ke ::1 dulu dan gagal connect)
+docker exec voter_app whoami                                       # harus mencetak: bun
+docker exec voter_app curl -sf http://127.0.0.1:3002/api/health    # cek langsung di dalam container (gunakan 127.0.0.1 agar Alpine tidak resolve ::1 dulu)
 curl -s https://voter.rizzz.dev/api/health | jq .                  # cek lewat Traefik (setelah label terdeteksi + SSL terbit)
 ```
 Karena `ports:` tidak dipublikasikan ke host (routing sepenuhnya lewat Traefik di network `proxy`), `curl http://localhost:3002` dari host VPS tidak akan berfungsi — gunakan `docker exec` untuk cek internal atau `https://voter.rizzz.dev` untuk cek end-to-end lewat Traefik.
 
-Pastikan `rateLimiter.backend` bernilai `"redis"` (bukan `"memory-fallback"`) — jika masih `memory-fallback`, `REDIS_URL` di `.env.production` salah atau Redis tidak reachable dari network `backend`.
+Pastikan `DOCKER_REDIS_URL` (atau `REDIS_URL`) valid dan Redis reachable dari network `backend` (cek log container bila muncul warning fallback ke memory).
 
 ## 4. CI/CD Otomatis (GitHub Actions)
-Tambahkan 3 secrets di repo GitHub (**Settings → Secrets and variables → Actions**):
-- `VPS_HOST_IP`
-- `VPS_SSH_USER`
-- `VPS_SSH_PRIVATE_KEY` (private key yang public key pasangannya sudah ada di `~/.ssh/authorized_keys` VPS)
+Tambahkan 7 secrets di repo GitHub (**Settings → Secrets and variables → Actions**):
+- `DOCKERHUB_USERNAME`
+- `DOCKERHUB_TOKEN`
+- `VPS_HOST`
+- `VPS_PORT`
+- `VPS_USERNAME`
+- `VPS_SSH_KEY` (private key yang public key pasangannya sudah ada di `~/.ssh/authorized_keys` VPS)
+- `VPS_PROJECT_PATH` (mis. `/home/rizzzdev/projects/voter`)
 
-Setelah secrets diset, setiap `git push origin main` akan otomatis: audit strict → SSH ke VPS → `git pull` → `docker compose build app` → migrate deploy → `docker compose up -d --no-deps app` (lihat `.github/workflows/deploy.yml`). **Path di workflow harus disesuaikan** ke `/home/rizzzdev/projects/voter` (bukan `/app`).
+Setelah secrets diset, setiap `git push origin main` akan otomatis: verifikasi (`prisma generate`, `svelte-kit sync`, `audit:strict`, `test`, `check:status 6`) → build & push Docker image ke Docker Hub → SSH ke VPS → `docker compose pull` → `docker compose run --rm db-init` → `docker compose up -d --no-deps --remove-orphans app` → verifikasi status healthcheck container (lihat `.github/workflows/ci.yml`).
 
 ## 5. Smoke Test Live Production
 1. Buka `https://voter.rizzz.dev/auth/login`, uji 1 alur login (mis. Quick Login admin atau kredensial hasil seed).

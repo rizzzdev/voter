@@ -15,6 +15,8 @@ export function toPublicElection<T extends ElectionWithCounts>(election: T) {
   return safe;
 }
 
+export type PublicCandidate = Omit<CandidateEntity, 'createdBy' | 'updatedBy' | 'deletedBy' | 'deletedAt'>;
+
 export function toPublicCandidate<T extends CandidateEntity>(candidate: T) {
   const { createdBy, updatedBy, deletedBy, deletedAt, ...safe } = candidate;
   return safe;

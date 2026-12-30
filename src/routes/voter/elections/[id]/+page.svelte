@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { PageServerData, ActionData } from './$types';
   import { Button, Icon, Badge, CountdownTimer, CandidateCard, BallotConfirmModal, AlertBanner, PageHeader } from '$lib/components';
-  import type { CandidateEntity } from '$lib/modules';
+  import type { PublicCandidate } from '$lib/modules';
   import { formatToWIB } from '$lib/modules';
 
   interface Props {
@@ -11,10 +11,10 @@
 
   const { data, form }: Props = $props();
 
-  let selectedCandidate: CandidateEntity | null = $state(null);
+  let selectedCandidate: PublicCandidate | null = $state(null);
   let showConfirmModal = $state(false);
 
-  function openConfirm(cand: CandidateEntity) {
+  function openConfirm(cand: PublicCandidate) {
     selectedCandidate = cand;
     showConfirmModal = true;
   }

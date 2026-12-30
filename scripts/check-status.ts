@@ -177,9 +177,9 @@ const STAGE_REQUIREMENTS: Record<number, StageRequirement> = {
 		requiredFiles: [
 			'Dockerfile',
 			'.dockerignore',
-			'docker-compose.yml',
-			'.env.production.example',
-			'.github/workflows/deploy.yml',
+			'docker-compose.yaml',
+			'.env.example',
+			'.github/workflows/ci.yml',
 			'DEPLOYMENT.md'
 		]
 	}

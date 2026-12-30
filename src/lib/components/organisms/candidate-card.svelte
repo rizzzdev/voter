@@ -1,10 +1,10 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { Badge, Icon, Button, Modal } from '../atoms';
-  import type { CandidateEntity } from '$lib/modules';
+  import type { PublicCandidate } from '$lib/modules';
 
   interface Props {
-    candidate: CandidateEntity;
+    candidate: PublicCandidate;
     voteCount?: number;
     votePercentage?: number;
     showVotes?: boolean;

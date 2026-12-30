@@ -1,12 +1,33 @@
-node_modules
-.svelte-kit
-build
-.git
-.vscode
-.windsurf
-.agents
-uploads
+# Dependencies
+**/node_modules
+**/dist
+
+# Build outputs
+**/.svelte-kit
+**/build
+**/.output
+**/.vercel
+**/.netlify
+
+# Env & secrets — jangan pernah masuk ke image (compose membaca dari host)
 .env
 .env.*
 !.env.example
+deploy_key*
+
+# Upload runtime — persist di volume compose, bukan di image
+uploads
+
+# Git, IDE & logs
+.git
+.gitignore
+.vscode
+.windsurf
+.agents
+.claude
+.DS_Store
+Thumbs.db
 *.log
+
+# Dokumen (tidak dibutuhkan runtime)
+*.md

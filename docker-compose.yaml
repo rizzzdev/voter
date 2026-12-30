@@ -1,0 +1,90 @@
+# ============================================================================
+# voter — Docker Compose (Single App + Idempotent Init, Bun 1.4+ Runtime)
+# Hardened non-root, Traefik routing, external DB & Redis connections
+# ============================================================================
+
+services:
+  db-init:
+    image: ${DOCKERHUB_USERNAME:-rizzzdev}/voter:latest
+    build: .
+    container_name: voter_db_init
+    restart: 'no'
+    command: ['sh', '-c', 'bun x prisma migrate deploy']
+    environment:
+      - NODE_ENV=production
+      - TZ=Asia/Jakarta
+      - DATABASE_URL=${DOCKER_DATABASE_URL:-${DATABASE_URL}}
+    logging:
+      driver: 'json-file'
+      options:
+        max-size: '10m'
+        max-file: '3'
+    networks:
+      - backend
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+
+  app:
+    image: ${DOCKERHUB_USERNAME:-rizzzdev}/voter:latest
+    build: .
+    container_name: voter_app
+    restart: unless-stopped
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      - NODE_ENV=production
+      - HOST=0.0.0.0
+      - PORT=3002
+      - TZ=Asia/Jakarta
+      - BODY_SIZE_LIMIT=${BODY_SIZE_LIMIT:-10M}
+      - DATABASE_URL=${DOCKER_DATABASE_URL:-${DATABASE_URL}}
+      - REDIS_URL=${DOCKER_REDIS_URL:-${REDIS_URL}}
+      - UPLOAD_DIR=/app/uploads
+      - SESSION_SECRET=${SESSION_SECRET}
+      - REGISTRATION_SECRET=${REGISTRATION_SECRET}
+      - ORIGIN=${ORIGIN:-https://voter.rizzz.dev}
+      - ADDRESS_HEADER=${ADDRESS_HEADER:-X-Forwarded-For}
+      - XFF_DEPTH=${XFF_DEPTH:-1}
+    volumes:
+      - uploads_data:/app/uploads
+    deploy:
+      resources:
+        limits:
+          memory: 450M
+    mem_limit: 450m
+    logging:
+      driver: 'json-file'
+      options:
+        max-size: '10m'
+        max-file: '3'
+    stop_grace_period: 30s
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://127.0.0.1:3002/api/health']
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    labels:
+      - 'traefik.enable=true'
+      - 'traefik.docker.network=proxy'
+      - 'traefik.http.routers.voter.rule=Host(`${DOMAIN_NAME:-voter.rizzz.dev}`)'
+      - 'traefik.http.routers.voter.entrypoints=websecure'
+      - 'traefik.http.routers.voter.tls.certresolver=myresolver'
+      - 'traefik.http.routers.voter.priority=1'
+      - 'traefik.http.services.voter.loadbalancer.server.port=3002'
+    networks:
+      - proxy
+      - backend
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+
+volumes:
+  uploads_data:
+    name: voter_uploads_volume
+
+networks:
+  proxy:
+    external: true
+  backend:
+    external: true
